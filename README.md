@@ -127,6 +127,101 @@ Then add a device with protocol **REST API**, host `http://mock-routeros:8099`, 
 
 Helper commands: `./scripts/docker.sh logs|status|restart|down|build`.
 
+### Ubuntu production server (Docker + nginx)
+
+Tested target: Ubuntu 22.04/24.04, Docker Engine with the Compose plugin, nginx in front for TLS. The portal needs outbound access to the routers' REST API (HTTPS 443 or HTTP 80) or RouterOS API (8728/8729).
+
+1. Install Docker Engine and Compose (official Docker apt repository):
+
+   ```bash
+   sudo apt update && sudo apt install -y ca-certificates curl gnupg ufw
+   sudo install -m 0755 -d /etc/apt/keyrings
+   curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+   sudo apt update && sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+   sudo systemctl enable --now docker
+   sudo usermod -aG docker "$USER"   # log out and back in
+   ```
+
+2. Clone the repository (read-only deploy key is enough):
+
+   ```bash
+   sudo mkdir -p /opt/netpilot && sudo chown "$USER" /opt/netpilot
+   ssh-keygen -t ed25519 -C netpilot-server -f ~/.ssh/netpilot_deploy -N ""
+   cat ~/.ssh/netpilot_deploy.pub   # add as a Deploy key (read-only) on the GitHub repo
+   git clone git@github.com:zawnaing-2024/noc-portal.git /opt/netpilot
+   ```
+
+3. Configure secrets before the first start:
+
+   ```bash
+   cd /opt/netpilot
+   cp .env.example .env
+   chmod 600 .env
+   sed -i "s|^SECRET_KEY=.*|SECRET_KEY=$(openssl rand -base64 48 | tr -d '\n')|" .env
+   # set a strong ADMIN_PASSWORD in .env now — it is only applied when the admin is first created
+   ```
+
+   Keep `SECRET_KEY` backed up somewhere safe: it decrypts the stored router passwords and notification secrets. Changing it makes existing encrypted values unreadable (re-enter them afterwards).
+
+4. Start the stack. To keep port 8010 off the public interface, change the port mapping in `docker-compose.yml` to `127.0.0.1:${NETPILOT_PORT:-8010}:8000` before starting:
+
+   ```bash
+   ./scripts/docker.sh up     # or: docker compose up -d --build
+   curl -fsS http://127.0.0.1:8010/api/health
+   ```
+
+   Data lives in the named volume `netpilot-data` (`/data/netpilot.db`), so rebuilds and `docker compose down` keep history. The container restarts automatically (`restart: unless-stopped`) and health-checks `/api/health`.
+
+5. Firewall and TLS reverse proxy:
+
+   ```bash
+   sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
+   sudo apt install -y nginx certbot python3-certbot-nginx
+   sudo tee /etc/nginx/sites-available/netpilot >/dev/null <<'EOF'
+   server {
+       listen 80;
+       server_name noc.example.com;
+       client_max_body_size 25m;
+       location / {
+           proxy_pass http://127.0.0.1:8010;
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_read_timeout 120s;
+       }
+   }
+   EOF
+   sudo ln -s /etc/nginx/sites-available/netpilot /etc/nginx/sites-enabled/netpilot
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d noc.example.com
+   ```
+
+6. First login at `https://noc.example.com` with the `ADMIN_USERNAME` / `ADMIN_PASSWORD` from `.env`, then change the password in **Settings → Users and permissions**, add sites and routers, and configure Telegram/site groups as needed.
+
+7. Updates:
+
+   ```bash
+   cd /opt/netpilot
+   git pull
+   docker compose up -d --build
+   ```
+
+8. Backup (online, no downtime) and restore:
+
+   ```bash
+   mkdir -p /opt/netpilot/backups
+   docker compose exec -T netpilot python -c "import sqlite3; s=sqlite3.connect('/data/netpilot.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d); d.close(); s.close()"
+   docker cp netpilot:/data/backup.db "/opt/netpilot/backups/netpilot-$(date +%F).db"
+   docker compose exec -T netpilot rm -f /data/backup.db
+   ```
+
+   To restore, stop the container, copy the file back over `/data/netpilot.db` inside the volume, and start again. Back up `/opt/netpilot/.env` too (SECRET_KEY).
+
+9. Housekeeping: keep the host clock synced (`timedatectl status`), restrict RouterOS `www-ssl`/API services to the server's address, and use a least-privilege RouterOS user for monitoring. See **Onboarding a real MikroTik router** below.
+
+
 ### Option C — manual development
 
 Backend:
@@ -268,11 +363,11 @@ Thresholds and toggles live in **Settings** and apply from the next poll.
 Alert notifications can be pushed to Telegram, email, or both, for routers in the fleet. Configure them in **Settings → Notifications**:
 
 1. Enable notifications and at least one channel.
-2. **Telegram** — create a bot with @BotFather, then enter the bot token and the default chat ID (or `@channel`). To send each site's routers to their own group: create the group, add the bot as a member, post any message in the group, click **Find chat IDs** in Settings (reads the bot's recent chats), and copy the negative `-100…` group ID into that site's row under **Telegram groups by site**. Routers in a mapped site deliver to that group; routers without a mapping (or a site row left blank) use the default chat ID.
+2. **Telegram** — create a bot with @BotFather, then enter the bot credential and the default chat ID (or `@channel`). To send each site's routers to their own group: create the group, add the bot as a member, post any message in the group, click **Find chat IDs** in Settings (reads the bot's recent chats), and copy the negative `-100…` group ID into that site's row under **Telegram groups by site**. Routers in a mapped site deliver to that group; routers without a mapping (or a site row left blank) use the default chat ID.
 3. **Email** — enter SMTP host/port, sender, comma-separated recipients, optional username/password, and STARTTLS. Port `465` uses implicit SSL. Tick **Email every portal user** to also deliver to the email saved on each user account (alerts, test messages and scheduled reports); accounts without an email are skipped, and the To list is kept alongside them.
 4. Save, then use **Send test** to verify delivery. The test covers the default Telegram chat and each configured site group, with one result row per destination.
 
-Messages are sent once when a `device_unreachable`, `cpu_high`, `memory_high`, `interface_down` (link down), fiber optical-power alert (`fiber_rx_low`/`fiber_rx_loss`/`fiber_tx_fault`), `upstream_degraded` (packet loss / RTT), `link_utilization` (near congestion) or `link_capacity_exceeded` (over the purchased plan) alert opens or updates on any router — interface down and link events are delivered per router and per port/link, and packet-loss/RTT alerts fire even when traffic is well within the purchased capacity. `interface_errors` stays in the portal and is not pushed. A recovery message with a `[RECOVERED]` subject follows when `device_unreachable`, `interface_down`, `upstream_degraded` or `link_capacity_exceeded` clears (for example "Interface ether5 is up again" or "Upstream link ether1 back within purchased capacity on HQ Core"). Bot tokens and SMTP passwords are Fernet-encrypted at rest, masked in API responses, and reused when the field is left blank. Delivery runs on a background pool, so router polling is never blocked; failures are logged and do not affect alert state. Alerts raised inside an active maintenance window are stored as `suppressed` and never reach any delivery channel.
+Messages are sent once when a `device_unreachable`, `cpu_high`, `memory_high`, `interface_down` (link down), fiber optical-power alert (`fiber_rx_low`/`fiber_rx_loss`/`fiber_tx_fault`), `upstream_degraded` (packet loss / RTT), `link_utilization` (near congestion) or `link_capacity_exceeded` (over the purchased plan) alert opens or updates on any router — interface down and link events are delivered per router and per port/link, and packet-loss/RTT alerts fire even when traffic is well within the purchased capacity. `interface_errors` stays in the portal and is not pushed. A recovery message with a `[RECOVERED]` subject follows when `device_unreachable`, `interface_down`, `upstream_degraded` or `link_capacity_exceeded` clears (for example "Interface ether5 is up again" or "Upstream link ether1 back within purchased capacity on HQ Core"). Telegram bot credentials and SMTP passwords are Fernet-encrypted at rest, masked in API responses, and reused when the field is left blank. Delivery runs on a background pool, so router polling is never blocked; failures are logged and do not affect alert state. Alerts raised inside an active maintenance window are stored as `suppressed` and never reach any delivery channel.
 
 ### In-portal notifications
 
