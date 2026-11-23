@@ -134,12 +134,6 @@ export default function LoginPage() {
               <ArrowRight className="h-4 w-4" />
             </Button>
           </form>
-
-          <div className="mt-5 rounded-md border border-line bg-panel2 px-3.5 py-3 text-[11px] leading-relaxed text-slate-500">
-            First run? The seeded account is <span className="font-mono text-slate-300">admin</span> /{" "}
-            <span className="font-mono text-slate-300">admin123</span>. Set <span className="font-mono text-slate-300">ADMIN_PASSWORD</span>{" "}
-            before exposing this server.
-          </div>
         </div>
       </div>
     </div>
