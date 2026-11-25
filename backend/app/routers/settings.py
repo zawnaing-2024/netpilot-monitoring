@@ -120,6 +120,20 @@ def update_reports(payload: ReportSettings, db: Session = Depends(get_db)):
     values = payload.model_dump()
     values["recipients"] = values["recipients"].strip()
     values["last_sent"] = get_reports(db).get("last_sent", "")
+    if values["bandwidth_telegram"]:
+        if not values["bandwidth_half_hourly"] and not values["bandwidth_hourly"]:
+            raise HTTPException(status_code=422, detail="Choose the 30-minute report, the hourly report, or both")
+        notify_cfg = reveal_notifications(db)
+        if not (
+            notify_cfg.get("enabled")
+            and notify_cfg.get("telegram_enabled")
+            and (notify_cfg.get("telegram_bot_token") or "").strip()
+            and (notify_cfg.get("telegram_chat_id") or "").strip()
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Enable Telegram in Notifications before turning on bandwidth reports",
+            )
     return {"reports": save_reports(db, values)}
 
 

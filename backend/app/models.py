@@ -147,6 +147,34 @@ class Interface(Base):
     device: Mapped[Device] = relationship(back_populates="interfaces")
 
 
+class TopologyLink(Base):
+    """A discovered or manually declared connection between routers/neighbours."""
+
+    __tablename__ = "topology_links"
+    __table_args__ = (
+        UniqueConstraint("device_id", "interface", "peer_key", name="uq_topology_link"),
+        Index("ix_topology_links_site", "site_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
+    interface: Mapped[str] = mapped_column(String(120), default="")
+    peer_device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True
+    )
+    peer_interface: Mapped[str] = mapped_column(String(120), default="")
+    peer_key: Mapped[str] = mapped_column(String(191))
+    peer_name: Mapped[str] = mapped_column(String(160), default="")
+    peer_address: Mapped[str] = mapped_column(String(64), default="")
+    peer_mac: Mapped[str] = mapped_column(String(64), default="")
+    peer_platform: Mapped[str] = mapped_column(String(120), default="")
+    source: Mapped[str] = mapped_column(String(16), default="discovery")  # discovery | manual
+    discovered_by: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class RouterAddress(Base):
     __tablename__ = "router_addresses"
     __table_args__ = (Index("ix_router_addresses_device", "device_id"),)

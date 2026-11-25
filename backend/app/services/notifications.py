@@ -88,11 +88,12 @@ def send_test_notifications(db: Session) -> dict:
         site_names = {str(site.id): site.name for site in db.query(Site).all()}
         for key, chat in (cfg.get("telegram_site_chats") or {}).items():
             label = site_names.get(str(key), f"site {key}")
+            site_text = f"Alerts for {label} will be sent to this group."
             try:
                 _send_telegram(
                     cfg,
                     f"{subject} — {label}",
-                    f"Alerts for {label} will be sent to this group.",
+                    site_text,
                     chat_id=chat,
                 )
                 results.append(
@@ -139,7 +140,11 @@ def _deliver(alert_id: int, recovery: bool = False) -> None:
         cfg = with_portal_recipients(db, reveal_notifications(db))
         if not cfg.get("enabled"):
             return
-        subject, text = compose_recovery(alert, device) if recovery else compose_alert(alert, device)
+        subject, text = (
+            compose_recovery(alert, device)
+            if recovery
+            else compose_alert(alert, device)
+        )
         if cfg.get("telegram_enabled"):
             try:
                 _send_telegram(cfg, subject, text, chat_id=_telegram_chat_for(cfg, device))
@@ -171,24 +176,14 @@ def _fingerprint_parts(alert: Alert) -> tuple[str, str]:
 def compose_alert(alert: Alert, device: Device | None) -> tuple[str, str]:
     port, port_label = _fingerprint_parts(alert)
     subject = f"[{alert.severity.upper()}] {alert.title}"
-    lines = [
-        alert.title,
-        "",
-        f"Severity: {alert.severity}",
-    ]
+    lines = [alert.title, "", f"Severity: {alert.severity}"]
     if device is not None:
         lines.append(f"Device: {device.name} ({device.host})")
     if port:
         lines.append(f"{port_label}: {port}")
-    lines.extend(
-        [
-            "",
-            alert.message,
-            "",
-            f"Detected: {alert.created_at.strftime('%Y-%m-%d %H:%M')} UTC",
-            "NetPilot AI",
-        ]
-    )
+    detected = alert.created_at.strftime("%Y-%m-%d %H:%M")
+    lines.extend(["", alert.message, "", f"Detected: {detected} UTC"])
+    lines.append("NetPilot AI")
     return subject, "\n".join(lines)
 
 
@@ -216,8 +211,9 @@ def compose_recovery(alert: Alert, device: Device | None) -> tuple[str, str]:
     if port:
         lines.append(f"{port_label}: {port}")
     resolved_at = alert.resolved_at or alert.last_seen_at
-    if resolved_at is not None:
-        lines.extend(["", f"Recovered: {resolved_at.strftime('%Y-%m-%d %H:%M')} UTC"])
+    recovered = resolved_at.strftime("%Y-%m-%d %H:%M") if resolved_at is not None else None
+    if recovered:
+        lines.extend(["", f"Recovered: {recovered} UTC"])
     lines.append("NetPilot AI")
     return subject, "\n".join(lines)
 

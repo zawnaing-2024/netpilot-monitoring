@@ -53,6 +53,9 @@ DEFAULT_REPORTS = {
     "hour_utc": 7,
     "recipients": "",
     "last_sent": "",
+    "bandwidth_telegram": False,
+    "bandwidth_half_hourly": True,
+    "bandwidth_hourly": True,
 }
 
 PERMISSION_ROLES = ("operator", "networkadmin", "viewer")

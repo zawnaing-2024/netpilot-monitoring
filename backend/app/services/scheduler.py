@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
 
 from ..config import settings
 from ..database import SessionLocal
@@ -18,10 +19,12 @@ from ..models import (
     InterfaceTrafficHour,
     MaintenanceWindow,
     OpticsMetric,
+    Site,
     TraceRun,
     utcnow,
 )
-from . import app_traffic, backups, reports, upstream_monitor
+from ..settings_service import get_reports
+from . import app_traffic, backups, bandwidth_reports, reports, topology, upstream_monitor
 from .collector import poll_device
 from .mikrotik.base import MikrotikError
 from .traffic_rollup import backfill_interface_hourly
@@ -30,10 +33,12 @@ _executor = ThreadPoolExecutor(max_workers=settings.max_poll_workers, thread_nam
 _upstream_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="netpilot-upstream")
 _app_traffic_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="netpilot-app-traffic")
 _backup_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="netpilot-backup")
+_topology_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="netpilot-topology")
 _inflight: set[int] = set()
 _upstream_inflight: set[int] = set()
 _app_traffic_inflight: set[int] = set()
 _backup_inflight: set[int] = set()
+_topology_inflight: set[int] = set()
 _upstream_last_run: dict[int, float] = {}
 _app_traffic_last_run: dict[int, float] = {}
 _lock = threading.Lock()
@@ -260,6 +265,39 @@ def _backup_tick() -> None:
         trigger_backup(device_id)
 
 
+def _discover_site_topology(site_id: int) -> None:
+    db = SessionLocal()
+    try:
+        site = db.get(Site, site_id)
+        if site is None:
+            return
+        result = topology.discover_site(db, site, online_only=True)
+        scanned = [entry for entry in result.get("devices", []) if entry.get("ok")]
+        if scanned:
+            print(f"[topology] {site.name}: {len(scanned)} router(s) scanned")
+    except Exception as exc:  # pragma: no cover - keep the scheduler healthy
+        print(f"[topology] site {site_id} crashed: {exc}")
+        db.rollback()
+    finally:
+        db.close()
+        with _lock:
+            _topology_inflight.discard(site_id)
+
+
+def _topology_tick() -> None:
+    db = SessionLocal()
+    try:
+        site_ids = [row[0] for row in db.query(Site.id).all()]
+    finally:
+        db.close()
+    for site_id in site_ids:
+        with _lock:
+            if site_id in _topology_inflight:
+                continue
+            _topology_inflight.add(site_id)
+        _topology_executor.submit(_discover_site_topology, site_id)
+
+
 def _report_tick() -> None:
     db = SessionLocal()
     try:
@@ -268,6 +306,29 @@ def _report_tick() -> None:
             print(f"[reports] scheduled report sent for {result.get('start')} ({result.get('days')}d)")
     except Exception as exc:  # pragma: no cover - keep the scheduler healthy
         print(f"[reports] scheduled report failed: {exc}")
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _bandwidth_report(window_minutes: int) -> None:
+    db = SessionLocal()
+    try:
+        cfg = get_reports(db)
+        if not cfg.get("bandwidth_telegram"):
+            return
+        if window_minutes == 30 and not cfg.get("bandwidth_half_hourly", True):
+            return
+        if window_minutes == 60 and not cfg.get("bandwidth_hourly", True):
+            return
+        result = bandwidth_reports.send_telegram_reports(db, window_minutes)
+        if result.get("sent"):
+            print(
+                f"[bandwidth-report] {window_minutes}m snapshot sent "
+                f"({result['sent']} message(s), {result.get('routers')} routers)"
+            )
+    except Exception as exc:  # pragma: no cover - keep the scheduler healthy
+        print(f"[bandwidth-report] failed: {exc}")
         db.rollback()
     finally:
         db.close()
@@ -334,7 +395,31 @@ def start_scheduler() -> None:
     )
     _scheduler.add_job(_maintenance, "interval", hours=1, id="maintenance", max_instances=1, coalesce=True)
     _scheduler.add_job(_report_tick, "interval", minutes=10, id="report-tick", max_instances=1, coalesce=True)
+    _scheduler.add_job(
+        _bandwidth_report,
+        CronTrigger(minute=0),
+        args=[30],
+        id="bandwidth-report-30m",
+        max_instances=1,
+        coalesce=True,
+    )
+    _scheduler.add_job(
+        _bandwidth_report,
+        CronTrigger(minute=30),
+        args=[60],
+        id="bandwidth-report-1h",
+        max_instances=1,
+        coalesce=True,
+    )
     _scheduler.add_job(_backup_tick, "interval", minutes=1, id="backup-tick", max_instances=1, coalesce=True)
+    _scheduler.add_job(
+        _topology_tick,
+        "interval",
+        minutes=topology.AUTO_DISCOVERY_MINUTES,
+        id="topology-tick",
+        max_instances=1,
+        coalesce=True,
+    )
     _scheduler.start()
     threading.Thread(target=backfill_interface_hourly, name="traffic-backfill", daemon=True).start()
     print(f"[scheduler] started (tick={settings.poll_tick_seconds}s)")
@@ -349,3 +434,4 @@ def stop_scheduler() -> None:
     _upstream_executor.shutdown(wait=False)
     _app_traffic_executor.shutdown(wait=False)
     _backup_executor.shutdown(wait=False)
+    _topology_executor.shutdown(wait=False)

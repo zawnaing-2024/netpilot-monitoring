@@ -7,6 +7,7 @@ import { firstAllowedPath, usePermissions } from "./lib/permissions";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import SitesPage from "./pages/SitesPage";
+import SiteTopologyPage from "./pages/SiteTopologyPage";
 import DevicesPage from "./pages/DevicesPage";
 import DeviceDetailPage from "./pages/DeviceDetailPage";
 import DeviceDashboardPage from "./pages/DeviceDashboardPage";
@@ -78,6 +79,7 @@ export default function App() {
         <Route index element={<HomeRoute />} />
         <Route path="/noc" element={<RequirePerm permission="noc"><NocPage /></RequirePerm>} />
         <Route path="/sites" element={<RequirePerm permission="sites"><SitesPage /></RequirePerm>} />
+        <Route path="/sites/:id/topology" element={<RequirePerm permission="sites"><SiteTopologyPage /></RequirePerm>} />
         <Route path="/devices" element={<RequirePerm permission="devices"><DevicesPage /></RequirePerm>} />
         <Route path="/devices/:id/dashboard" element={<RequirePerm permission="devices"><DeviceDashboardPage /></RequirePerm>} />
         <Route path="/devices/:id/logs" element={<RequirePerm permission="devices"><DeviceLogsPage /></RequirePerm>} />

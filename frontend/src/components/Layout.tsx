@@ -92,6 +92,7 @@ function titleFor(pathname: string): string {
   if (pathname.endsWith("/dashboard") && pathname.startsWith("/devices/")) return "Router dashboard";
   if (pathname.startsWith("/devices/")) return "Device detail";
   if (pathname.startsWith("/incidents/")) return "Incident detail";
+  if (pathname.startsWith("/sites/") && pathname.endsWith("/topology")) return "Site topology";
   const map: Record<string, string> = {
     "/noc": "NOC board",
     "/sites": "Sites",

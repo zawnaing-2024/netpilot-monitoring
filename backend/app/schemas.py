@@ -28,6 +28,21 @@ class SiteUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
 
 
+class TopologyLinkCreate(BaseModel):
+    device_id: int
+    interface: str = Field(min_length=1, max_length=120)
+    peer_device_id: int
+    peer_interface: str = Field(min_length=1, max_length=120)
+
+    @field_validator("interface", "peer_interface")
+    @classmethod
+    def clean_interface(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Interface is required")
+        return value
+
+
 class DeviceBase(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     site_id: int
@@ -114,6 +129,9 @@ class ReportSettings(BaseModel):
     frequency: Literal["daily", "weekly"] = "daily"
     hour_utc: int = Field(default=7, ge=0, le=23)
     recipients: str = Field(default="", max_length=1000)
+    bandwidth_telegram: bool = False
+    bandwidth_half_hourly: bool = True
+    bandwidth_hourly: bool = True
 
 
 class TroubleshootRequest(BaseModel):

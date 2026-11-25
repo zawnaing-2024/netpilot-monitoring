@@ -95,6 +95,18 @@ class IpUsageSnapshot:
 
 
 @dataclass
+class NeighborSnapshot:
+    interface: str = ""
+    identity: str = ""
+    address: str = ""
+    mac_address: str = ""
+    platform: str = ""
+    version: str = ""
+    board: str = ""
+    discovered_by: str = ""
+
+
+@dataclass
 class RouteSnapshot:
     dst_address: str
     routeros_id: str = ""
@@ -308,6 +320,39 @@ def parse_arp_entries(rows) -> list[ArpEntrySnapshot]:
             )
         )
     return entries
+
+
+def normalize_mac(value: str) -> str:
+    return re.sub(r"[^0-9a-f]", "", (value or "").lower())
+
+
+def parse_neighbors(rows) -> list[NeighborSnapshot]:
+    """Parse /ip/neighbor rows advertised over MNDP, CDP or LLDP."""
+    neighbors = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        identity = str(row.get("identity", "") or "").strip()
+        address = str(row.get("address4") or row.get("address") or "").split("/", 1)[0].strip()
+        if ":" in address:
+            address = ""
+        mac_address = normalize_mac(str(row.get("mac-address", "") or ""))
+        if not (identity or address or mac_address):
+            continue
+        interface = str(row.get("interface", "") or "").split(",", 1)[0].strip()
+        neighbors.append(
+            NeighborSnapshot(
+                interface=interface,
+                identity=identity,
+                address=address,
+                mac_address=mac_address,
+                platform=str(row.get("platform", "") or ""),
+                version=str(row.get("version", "") or ""),
+                board=str(row.get("board", "") or ""),
+                discovered_by=str(row.get("discovered-by", "") or ""),
+            )
+        )
+    return neighbors
 
 
 def route_protocol(row: dict) -> str:

@@ -11,6 +11,75 @@ export type Site = {
   created_at: string;
 };
 
+export type TopologyNode = {
+  id: string;
+  kind: "router" | "external";
+  device_id: number | null;
+  name: string;
+  status: string;
+  address: string;
+  model: string;
+  site_name: string;
+  open_alerts: number;
+};
+
+export type TopologyEdge = {
+  id: string;
+  source: string;
+  target: string;
+  source_interface: string;
+  target_interface: string;
+  mode: "discovered" | "manual";
+  status: "up" | "down" | "unknown";
+  shared_segment: boolean;
+  peer_name: string;
+  peer_address: string;
+  last_seen_at: string | null;
+  source_interface_known: boolean;
+  target_interface_known: boolean;
+  source_speed_bps: number;
+  target_speed_bps: number;
+  source_rx_bps: number;
+  source_tx_bps: number;
+  target_rx_bps: number;
+  target_tx_bps: number;
+  source_util_pct: number | null;
+  target_util_pct: number | null;
+};
+
+export type TopologyLinkRecord = {
+  id: number;
+  device_id: number;
+  device_name: string;
+  interface: string;
+  peer_device_id: number | null;
+  peer_device_name: string | null;
+  peer_interface: string;
+  peer_name: string;
+  peer_address: string;
+  peer_mac: string;
+  peer_platform: string;
+  source: "discovery" | "manual";
+  discovered_by: string;
+  last_seen_at: string | null;
+};
+
+export type SiteTopology = {
+  site: Pick<Site, "id" | "name" | "code" | "location" | "description" | "created_at">;
+  nodes: TopologyNode[];
+  edges: TopologyEdge[];
+  links: TopologyLinkRecord[];
+  discovered_at: string | null;
+  counts: { routers: number; external: number; links: number; down: number };
+};
+
+export type SiteTopologyDiscovery = SiteTopology & {
+  discovery: {
+    devices: { device_id: number; name: string; ok: boolean; error: string; neighbors: number }[];
+    scanned_at: string;
+  };
+};
+
 export type DeviceStatus = "pending" | "online" | "offline" | "error";
 
 export type InterfaceInfo = {
@@ -560,6 +629,9 @@ export type ReportSettings = {
   hour_utc: number;
   recipients: string;
   last_sent: string;
+  bandwidth_telegram: boolean;
+  bandwidth_half_hourly: boolean;
+  bandwidth_hourly: boolean;
 };
 
 export type LogEntry = {
@@ -1303,6 +1375,15 @@ export const api = {
     update: (id: number, body: Partial<Site>) =>
       request<Site>(`/sites/${id}`, { method: "PUT", body: JSON.stringify(body) }),
     remove: (id: number) => request<{ ok: boolean }>(`/sites/${id}`, { method: "DELETE" }),
+    topology: (id: number) => request<SiteTopology>(`/sites/${id}/topology`),
+    discoverTopology: (id: number) =>
+      request<SiteTopologyDiscovery>(`/sites/${id}/topology/discover`, { method: "POST" }),
+    addTopologyLink: (
+      id: number,
+      body: { device_id: number; interface: string; peer_device_id: number; peer_interface: string }
+    ) => request<SiteTopology>(`/sites/${id}/topology/links`, json(body)),
+    removeTopologyLink: (id: number, linkId: number) =>
+      request<{ ok: boolean }>(`/sites/${id}/topology/links/${linkId}`, { method: "DELETE" }),
   },
 
   devices: {

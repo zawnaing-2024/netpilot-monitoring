@@ -23,6 +23,7 @@ from .base import (
     parse_arp_entries,
     parse_dhcp_leases,
     parse_nat_rules,
+    parse_neighbors,
     parse_routes,
     parse_uptime,
     severity_from_topics,
@@ -267,6 +268,14 @@ class RouterOsApiConnector:
             return self._rows(api, "ip", "dns", "cache", "all")
         finally:
             api.close()
+
+    def neighbors(self) -> list:
+        api = self._connect()
+        try:
+            rows = self._try_rows(api, "ip", "neighbor")
+        finally:
+            api.close()
+        return parse_neighbors(rows)
 
     def torch(self, interface: str, duration_seconds: int = 5) -> list[dict]:
         api = self._connect()

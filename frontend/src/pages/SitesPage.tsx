@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, MapPin, Pencil, Plus, Router, Trash2, TriangleAlert } from "lucide-react";
+import { Building2, MapPin, Network, Pencil, Plus, Router, Trash2, TriangleAlert } from "lucide-react";
 import { api, ApiError, isAdmin, type Site } from "../lib/api";
 import {
   Badge,
@@ -148,12 +148,20 @@ export default function SitesPage() {
             </div>
 
             <div className="mt-4 flex items-center justify-between">
-              <Link
-                to="/devices"
-                className="inline-flex items-center gap-1.5 text-xs text-slate-500 transition hover:text-accent"
-              >
-                <Router className="h-3.5 w-3.5" /> {site.device_count ? "View devices" : "No devices yet"}
-              </Link>
+              <div className="flex items-center gap-4">
+                <Link
+                  to={`/sites/${site.id}/topology`}
+                  className="inline-flex items-center gap-1.5 text-xs text-slate-500 transition hover:text-accent"
+                >
+                  <Network className="h-3.5 w-3.5" /> Topology
+                </Link>
+                <Link
+                  to="/devices"
+                  className="inline-flex items-center gap-1.5 text-xs text-slate-500 transition hover:text-accent"
+                >
+                  <Router className="h-3.5 w-3.5" /> {site.device_count ? "Devices" : "No devices yet"}
+                </Link>
+              </div>
               <div className="flex gap-1.5">
                 {canEdit ? (
                   <>

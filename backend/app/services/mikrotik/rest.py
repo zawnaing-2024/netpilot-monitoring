@@ -22,6 +22,7 @@ from .base import (
     parse_arp_entries,
     parse_dhcp_leases,
     parse_nat_rules,
+    parse_neighbors,
     parse_routes,
     parse_uptime,
     rest_base_url,
@@ -290,6 +291,11 @@ class RouterOsRestConnector:
             leases=parse_dhcp_leases(leases) if leases is not None else None,
             arp=parse_arp_entries(arp) if arp is not None else None,
         )
+
+    def neighbors(self) -> list:
+        with self._client() as client:
+            rows = self._safe_get(client, "/ip/neighbor")
+        return parse_neighbors(rows)
 
     def torch(self, interface: str, duration_seconds: int = 5) -> list[dict]:
         payload = {"interface": interface, "duration": f"{duration_seconds}s"}

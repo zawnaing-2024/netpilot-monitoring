@@ -264,6 +264,10 @@ export default function SettingsPage() {
       setReportError("Send hour must be between 0 and 23 UTC.");
       return;
     }
+    if (reports.bandwidth_telegram && !reports.bandwidth_half_hourly && !reports.bandwidth_hourly) {
+      setReportError("Choose the 30-minute report, the hourly report, or both.");
+      return;
+    }
     reportSave.mutate(reports);
   };
 
@@ -850,10 +854,13 @@ export default function SettingsPage() {
                         <FileText className="h-4 w-4 text-slate-400" /> Scheduled reports
                       </span>
                     }
-                    subtitle="Daily or weekly summary email with packet loss, latency and alert totals per router"
+                    subtitle="Daily or weekly email summary plus 30-minute and hourly Telegram bandwidth snapshots"
                     actions={
-                      <Badge tone={reports.enabled ? "success" : "muted"} dot>
-                        {reports.enabled ? "enabled" : "off"}
+                      <Badge
+                        tone={reports.enabled || reports.bandwidth_telegram ? "success" : "muted"}
+                        dot
+                      >
+                        {reports.enabled || reports.bandwidth_telegram ? "enabled" : "off"}
                       </Badge>
                     }
                   />
@@ -899,6 +906,35 @@ export default function SettingsPage() {
                         </Field>
                       </div>
                     ) : null}
+                    <div className="space-y-3 border-t border-line pt-3">
+                      <Toggle
+                        checked={reports.bandwidth_telegram}
+                        onChange={(value) => updateReport("bandwidth_telegram", value)}
+                        label="Telegram upstream bandwidth reports"
+                        description="Per-router downlink/uplink rates, window averages, peaks and capacity utilization, sent to the Telegram chat or per-site groups configured under Notifications."
+                      />
+                      {reports.bandwidth_telegram ? (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <Toggle
+                            checked={reports.bandwidth_half_hourly}
+                            onChange={(value) => updateReport("bandwidth_half_hourly", value)}
+                            label="Every 30 minutes"
+                            description="At :00 UTC, covering the last 30 minutes."
+                          />
+                          <Toggle
+                            checked={reports.bandwidth_hourly}
+                            onChange={(value) => updateReport("bandwidth_hourly", value)}
+                            label="Every hour"
+                            description="At :30 UTC (top of the hour at UTC+6:30), covering the last 60 minutes."
+                          />
+                        </div>
+                      ) : null}
+                      <p className="text-[11px] leading-relaxed text-slate-500">
+                        Each enabled interval sends its own message: the hourly snapshot at :30 UTC (top of the hour in
+                        Myanmar) and the 30-minute snapshot at :00 UTC. Routers with their own site group are split out
+                        automatically.
+                      </p>
+                    </div>
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <span className="text-[11px] text-slate-500">
                         {reports.last_sent
@@ -910,11 +946,12 @@ export default function SettingsPage() {
                       </Button>
                     </div>
                     <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <Mail className="h-3 w-3" /> Requires the email channel to be configured and notifications enabled.
+                      <Mail className="h-3 w-3" /> Email reports need SMTP; bandwidth reports need Telegram. Both are
+                      configured under Notifications.
                     </p>
                     {reportError ? <ErrorMessage message={reportError} /> : null}
                     {reportSaved && !reportSave.isPending ? (
-                      <SuccessMessage message="Report schedule saved. The scheduler checks every 10 minutes." />
+                      <SuccessMessage message="Report schedule saved. Email is checked every 10 minutes; bandwidth snapshots run at :00 and :30 UTC." />
                     ) : null}
                   </div>
                 </Card>
