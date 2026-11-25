@@ -262,6 +262,29 @@ class InterfaceTrafficHour(Base):
     samples: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class InterfaceTraffic15m(Base):
+    """15-minute traffic rollup with spike-filtered statistics for forecasting."""
+
+    __tablename__ = "interface_traffic_15m"
+    __table_args__ = (
+        UniqueConstraint("device_id", "interface_name", "slot_ts", name="uq_traffic_15m_device_iface"),
+        Index("ix_traffic_15m_slot_ts", "slot_ts"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
+    interface_name: Mapped[str] = mapped_column(String(120))
+    slot_ts: Mapped[datetime] = mapped_column(DateTime, index=True)
+    rx_avg: Mapped[float] = mapped_column(Float, default=0)
+    tx_avg: Mapped[float] = mapped_column(Float, default=0)
+    rx_med: Mapped[float] = mapped_column(Float, default=0)
+    tx_med: Mapped[float] = mapped_column(Float, default=0)
+    rx_max: Mapped[float] = mapped_column(Float, default=0)
+    tx_max: Mapped[float] = mapped_column(Float, default=0)
+    samples: Mapped[int] = mapped_column(Integer, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class AppTrafficSample(Base):
     """Heuristically classified throughput sampled on a router's upstream interface."""
 

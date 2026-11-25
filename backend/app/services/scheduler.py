@@ -16,6 +16,7 @@ from ..models import (
     DeviceMetric,
     Incident,
     InterfaceMetric,
+    InterfaceTraffic15m,
     InterfaceTrafficHour,
     MaintenanceWindow,
     OpticsMetric,
@@ -27,7 +28,11 @@ from ..settings_service import get_reports
 from . import app_traffic, backups, bandwidth_reports, reports, topology, upstream_monitor
 from .collector import poll_device
 from .mikrotik.base import MikrotikError
-from .traffic_rollup import backfill_interface_hourly
+from .traffic_rollup import (
+    backfill_interface_15m,
+    backfill_interface_hourly,
+    rollup_interface_15m,
+)
 
 _executor = ThreadPoolExecutor(max_workers=settings.max_poll_workers, thread_name_prefix="netpilot-poll")
 _upstream_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="netpilot-upstream")
@@ -337,6 +342,18 @@ def _bandwidth_report(window_minutes: int) -> None:
 PRUNE_BATCH = 5000
 
 
+def _traffic_15m_tick() -> None:
+    try:
+        rollup_interface_15m()
+    except Exception as exc:  # pragma: no cover - keep the scheduler healthy
+        print(f"[traffic] 15-minute tick failed: {exc}")
+
+
+def _traffic_backfill() -> None:
+    backfill_interface_hourly()
+    backfill_interface_15m()
+
+
 def _prune(db, model, condition) -> int:
     """Delete in small committed batches so SQLite's write lock is released between chunks."""
     total = 0
@@ -356,6 +373,7 @@ def _maintenance() -> None:
         _prune(db, DeviceMetric, DeviceMetric.ts < now - timedelta(days=7))
         _prune(db, InterfaceMetric, InterfaceMetric.ts < now - timedelta(days=7))
         _prune(db, InterfaceTrafficHour, InterfaceTrafficHour.hour_ts < now - timedelta(days=400))
+        _prune(db, InterfaceTraffic15m, InterfaceTraffic15m.slot_ts < now - timedelta(days=90))
         _prune(db, OpticsMetric, OpticsMetric.ts < now - timedelta(days=400))
         _prune(db, AppTrafficSample, AppTrafficSample.ts < now - timedelta(days=app_traffic.APP_TRAFFIC_RETENTION_DAYS))
         _prune(db, DeviceLog, DeviceLog.received_at < now - timedelta(days=7))
@@ -411,6 +429,13 @@ def start_scheduler() -> None:
         max_instances=1,
         coalesce=True,
     )
+    _scheduler.add_job(
+        _traffic_15m_tick,
+        CronTrigger(minute="0,15,30,45"),
+        id="traffic-15m-rollup",
+        max_instances=1,
+        coalesce=True,
+    )
     _scheduler.add_job(_backup_tick, "interval", minutes=1, id="backup-tick", max_instances=1, coalesce=True)
     _scheduler.add_job(
         _topology_tick,
@@ -421,7 +446,7 @@ def start_scheduler() -> None:
         coalesce=True,
     )
     _scheduler.start()
-    threading.Thread(target=backfill_interface_hourly, name="traffic-backfill", daemon=True).start()
+    threading.Thread(target=_traffic_backfill, name="traffic-backfill", daemon=True).start()
     print(f"[scheduler] started (tick={settings.poll_tick_seconds}s)")
 
 
