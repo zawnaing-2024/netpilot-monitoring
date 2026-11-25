@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from ..database import SessionLocal
 from ..models import Alert, Device, Site, User
 from ..settings_service import reveal_notifications
+from . import bilingual
 from .maintenance import active_window
 
 TELEGRAM_API = "https://api.telegram.org"
@@ -78,6 +79,7 @@ def send_test_notifications(db: Session) -> dict:
         }
     subject = "NetPilot test notification"
     text = "Telegram and email delivery are configured correctly."
+    text = f"{text}\n\n{bilingual.block('Test notification', bilingual.test_summary())}"
     results = []
     if cfg.get("telegram_enabled"):
         try:
@@ -89,6 +91,10 @@ def send_test_notifications(db: Session) -> dict:
         for key, chat in (cfg.get("telegram_site_chats") or {}).items():
             label = site_names.get(str(key), f"site {key}")
             site_text = f"Alerts for {label} will be sent to this group."
+            site_text = (
+                f"{site_text}\n\n"
+                f"{bilingual.block('Site test notification', bilingual.test_summary(label))}"
+            )
             try:
                 _send_telegram(
                     cfg,
@@ -173,7 +179,7 @@ def _fingerprint_parts(alert: Alert) -> tuple[str, str]:
     return port, label
 
 
-def compose_alert(alert: Alert, device: Device | None) -> tuple[str, str]:
+def compose_alert(alert: Alert, device: Device | None, burmese: bool = True) -> tuple[str, str]:
     port, port_label = _fingerprint_parts(alert)
     subject = f"[{alert.severity.upper()}] {alert.title}"
     lines = [alert.title, "", f"Severity: {alert.severity}"]
@@ -184,7 +190,12 @@ def compose_alert(alert: Alert, device: Device | None) -> tuple[str, str]:
     detected = alert.created_at.strftime("%Y-%m-%d %H:%M")
     lines.extend(["", alert.message, "", f"Detected: {detected} UTC"])
     lines.append("NetPilot AI")
-    return subject, "\n".join(lines)
+    text = "\n".join(lines)
+    if burmese:
+        title = bilingual.alert_title_my(alert, device, port)
+        message = bilingual.alert_message_my(alert, device, port)
+        text = f"{text}\n\n{bilingual.block(title, message)}"
+    return subject, text
 
 
 def _recovery_title(alert: Alert) -> str:
@@ -201,7 +212,7 @@ def _recovery_title(alert: Alert) -> str:
     return f"Resolved: {alert.title}"
 
 
-def compose_recovery(alert: Alert, device: Device | None) -> tuple[str, str]:
+def compose_recovery(alert: Alert, device: Device | None, burmese: bool = True) -> tuple[str, str]:
     port, port_label = _fingerprint_parts(alert)
     title = _recovery_title(alert)
     subject = f"[RECOVERED] {title}"
@@ -215,7 +226,12 @@ def compose_recovery(alert: Alert, device: Device | None) -> tuple[str, str]:
     if recovered:
         lines.extend(["", f"Recovered: {recovered} UTC"])
     lines.append("NetPilot AI")
-    return subject, "\n".join(lines)
+    text = "\n".join(lines)
+    if burmese:
+        local_title = bilingual.recovery_title_my(alert, device, port)
+        local_message = bilingual.recovery_message_my(alert, port)
+        text = f"{text}\n\n{bilingual.block(local_title, local_message)}"
+    return subject, text
 
 
 def _send_telegram(cfg: dict, subject: str, text: str, chat_id: str | None = None) -> None:

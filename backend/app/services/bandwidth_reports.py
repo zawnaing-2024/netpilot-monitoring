@@ -172,37 +172,37 @@ def _link_lines(link: dict, window_minutes: int) -> list[str]:
     capacity = (
         f"{_fmt_bps(link['purchased_mbps'] * 1e6)} purchased"
         if link["purchased_mbps"]
-        else (f"{_fmt_bps(link['capacity_bps'])} link" if link["capacity_bps"] else "capacity unknown")
+        else (f"{_fmt_bps(link['capacity_bps'])} link" if link["capacity_bps"] else "capacity မသိ")
     )
-    state = "" if link["running"] else " · not running"
+    state = "" if link["running"] else " · not running (ပိတ်ထားသည်)"
     peak_usage = f"{_fmt_pct(link['peak_utilization_pct'])} of capacity"
     lines = [
         f"  {link['interface']} · {capacity}{state}",
-        f"    now  down {_fmt_bps(link['rx_bps'])} ({_fmt_pct(link['utilization_pct'])})"
+        f"    now (လက်ရှိ)  down {_fmt_bps(link['rx_bps'])} ({_fmt_pct(link['utilization_pct'])})"
         f" · up {_fmt_bps(link['tx_bps'])}",
     ]
     if link["samples"]:
         lines.append(
-            f"    {window_minutes}m avg  down {_fmt_bps(link['avg_rx_bps'])}"
+            f"    {window_minutes}m avg (ပျမ်းမျှ)  down {_fmt_bps(link['avg_rx_bps'])}"
             f" · up {_fmt_bps(link['avg_tx_bps'])}"
         )
         lines.append(
-            f"    {window_minutes}m peak  down {_fmt_bps(link['peak_rx_bps'])}"
+            f"    {window_minutes}m peak (အမြင့်ဆုံး)  down {_fmt_bps(link['peak_rx_bps'])}"
             f" · up {_fmt_bps(link['peak_tx_bps'])}"
             f" · {peak_usage}"
         )
     else:
-        lines.append("    no samples in this window")
+        lines.append("    ဤ window အတွင်း sample မရှိပါ")
     return lines
 
 
 def _device_lines(device: dict, window_minutes: int) -> list[str]:
     lines = [f"{device['name']} · {device['status']}"]
     if device["status"] != "online":
-        lines.append("  no bandwidth data while the router is not online")
+        lines.append("  router offline ဖြစ်နေသောကြောင့် bandwidth data မရှိပါ")
         return lines
     if not device["links"]:
-        lines.append("  no upstream link detected")
+        lines.append("  upstream link မတွေ့ပါ")
     for link in device["links"]:
         lines.extend(_link_lines(link, window_minutes))
     probes = device.get("probes")
@@ -219,10 +219,10 @@ def compose_message(report: dict, devices: list[dict]) -> str:
     rx = sum(link["rx_bps"] for link in links)
     tx = sum(link["tx_bps"] for link in links)
     header = (
-        f"{start:%H:%M}–{end:%H:%M} UTC · {len(devices)} router{'s' if len(devices) != 1 else ''}"
-        f" · {len(links)} upstream link{'s' if len(links) != 1 else ''}"
+        f"{start:%H:%M}–{end:%H:%M} UTC · router {len(devices)} ခု"
+        f" · upstream link {len(links)} ခု"
     )
-    total = f"Total now: down {_fmt_bps(rx)} · up {_fmt_bps(tx)}"
+    total = f"Total now (လက်ရှိ စုစုပေါင်း): down {_fmt_bps(rx)} · up {_fmt_bps(tx)}"
     lines = [header, total, ""]
     sites: dict[str, list[dict]] = {}
     for device in devices:
@@ -266,7 +266,7 @@ def send_telegram_reports(db: Session, window_minutes: int, now: datetime | None
     if not groups:
         return {"sent": 0, "reason": "no telegram chat"}
 
-    subject = f"NetPilot upstream bandwidth · last {window_minutes} min"
+    subject = f"NetPilot upstream bandwidth · last {window_minutes} min (နောက်ဆုံး {window_minutes} မိနစ်)"
     sent = 0
     for chat, devices in groups.items():
         for index, chunk in enumerate(_chunks(compose_message(report, devices))):
